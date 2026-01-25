@@ -1,0 +1,4 @@
+/target
+
+# Cargo.lock should be committed for plugins/applications
+!Cargo.lock
