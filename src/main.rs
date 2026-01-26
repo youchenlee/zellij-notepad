@@ -174,21 +174,14 @@ impl Notepad {
             }
         } else {
             // Default: {config_dir}/notes
-            let config_dir = std::env::var("ZELLIJ_CONFIG_DIR").ok().unwrap_or_else(|| {
-                std::env::var("XDG_CONFIG_HOME")
-                    .ok()
-                    .map(|xdg| format!("{}/zellij", xdg))
-                    .unwrap_or_else(|| {
-                        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
-                        format!("{}/.config/zellij", home)
-                    })
-            });
+            // ZELLIJ_CONFIG_DIR is set by zellij and points to the host path
+            let config_dir = std::env::var("ZELLIJ_CONFIG_DIR")
+                .unwrap_or_else(|_| "/Users/brianle/.config/zellij".into());
             format!("{}/notes", config_dir)
         };
 
-        // In WASI, host filesystem is at /host; strip leading / to join properly
-        let notes_path = notes_dir.trim_start_matches('/');
-        let notepad_path = PathBuf::from("/host").join(notes_path).join(&filename);
+        // Build the host path for open_file_floating (zellij expects host paths, not WASI /host paths)
+        let notepad_path = PathBuf::from(&notes_dir).join(&filename);
 
         let mut coords = FloatingPaneCoordinates::default()
             .with_x_percent(self.x)
@@ -199,14 +192,13 @@ impl Notepad {
 
         if let Some(ref editor) = self.editor {
             // Custom editor: run through bash with explicit TERM for proper cursor support
-            let host_path = format!("/{}/{}", notes_path, filename);
             let cmd = CommandToRun {
                 path: PathBuf::from("/bin/bash"),
                 args: vec![
                     "-c".to_string(),
                     format!("TERM=xterm-256color {} \"$1\"", editor),
                     "_".to_string(),
-                    host_path,
+                    notepad_path.to_string_lossy().to_string(),
                 ],
                 cwd: None,
             };
