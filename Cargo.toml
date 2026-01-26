@@ -6,9 +6,6 @@ description = "Zellij plugin for a floating vimput notepad with toggle behavior"
 license = "MIT"
 repository = "https://github.com/0xble/zellij-notepad"
 
-[lib]
-crate-type = ["cdylib"]
-
 [dependencies]
 zellij-tile = "0.43"
 
