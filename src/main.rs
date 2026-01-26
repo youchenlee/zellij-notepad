@@ -106,8 +106,12 @@ impl Notepad {
         );
 
         // Get notes directory from ZELLIJ_CONFIG_DIR
-        let config_dir =
-            std::env::var("ZELLIJ_CONFIG_DIR").unwrap_or_else(|_| "~/.config/zellij".into());
+        let config_dir = std::env::var("ZELLIJ_CONFIG_DIR").unwrap_or_else(|_| {
+            // WASI doesn't have ~ expansion, use HOME or hardcoded fallback
+            std::env::var("HOME")
+                .map(|h| format!("{}/.config/zellij", h))
+                .unwrap_or_else(|_| "/Users/brianle/.config/zellij".into())
+        });
         let notes_dir = format!("{}/notes", config_dir);
         let notepad_path = PathBuf::from(&notes_dir).join(&filename);
 
