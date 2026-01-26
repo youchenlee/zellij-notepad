@@ -198,13 +198,19 @@ impl Notepad {
         coords.pinned = Some(true);
 
         if let Some(ref editor) = self.editor {
-            // Custom editor: use command pane
+            // Custom editor: run through bash with explicit TERM for proper cursor support
+            let host_path = format!("/{}/{}", notes_path, filename);
             let cmd = CommandToRun {
-                path: PathBuf::from(editor),
-                args: vec![notepad_path.to_string_lossy().to_string()],
+                path: PathBuf::from("/bin/bash"),
+                args: vec![
+                    "-c".to_string(),
+                    format!("TERM=xterm-256color {} \"$1\"", editor),
+                    "_".to_string(),
+                    host_path,
+                ],
                 cwd: None,
             };
-            open_command_pane_floating(cmd, Some(coords), BTreeMap::new());
+            open_command_pane_floating_near_plugin(cmd, Some(coords), BTreeMap::new());
         } else {
             // Default: use $EDITOR via open_file_floating
             let file = FileToOpen::new(notepad_path);
