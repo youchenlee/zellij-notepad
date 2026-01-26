@@ -56,6 +56,7 @@ bind "Alt i" {
 ## Permissions
 
 The plugin requests these permissions:
+
 - `RunCommands` - spawn vimput process
 - `ChangeApplicationState` - hide plugin pane, focus notepad
 - `ReadApplicationState` - track notepad pane lifecycle
