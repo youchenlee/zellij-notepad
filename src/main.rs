@@ -154,7 +154,8 @@ impl Notepad {
         let day = day_of_year % 30 + 1;
 
         // Apply filename template
-        let filename = self.filename
+        let filename = self
+            .filename
             .replace("{year}", &format!("{:04}", years))
             .replace("{month}", &format!("{:02}", month))
             .replace("{day}", &format!("{:02}", day))
