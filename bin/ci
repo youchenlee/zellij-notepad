@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
-
-echo "==> Checking format"
 cargo fmt --check
-
-echo "==> Running clippy"
 cargo clippy -- -D warnings
-
-echo "==> Building WASM"
-cargo build --release
-
-echo "==> Done"
+cargo build --release --target wasm32-wasip1
