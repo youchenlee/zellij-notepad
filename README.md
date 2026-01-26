@@ -1,19 +1,20 @@
 # zellij-notepad
 
-A Zellij plugin that spawns a floating [vimput](https://github.com/0xble/vimput) notepad pane.
+A Zellij plugin that spawns a floating notepad pane using your `$EDITOR`.
 
 ## Features
 
-- Floating notepad positioned at 60% from left, 30% from top
-- Toggle behavior via `LaunchOrFocusPlugin` (no duplicate panes)
-- Pipe interface for scripting: `zellij pipe notepad "toggle"`
+- Opens a timestamped markdown file in your `$EDITOR`
+- Floating pane with configurable position and size
+- Pinned by default (stays visible when switching focus)
+- Toggle behavior (no duplicate panes)
+- Pipe interface for scripting
 
 ## Installation
 
 ### From Release
 
 ```bash
-# Download the latest release
 curl -L https://github.com/0xble/zellij-notepad/releases/latest/download/notepad.wasm \
   -o ~/.config/zellij/plugins/notepad.wasm
 ```
@@ -21,22 +22,19 @@ curl -L https://github.com/0xble/zellij-notepad/releases/latest/download/notepad
 ### From Source
 
 ```bash
-# Clone and build
 git clone https://github.com/0xble/zellij-notepad
 cd zellij-notepad
 cargo build --release
-
-# Install
 cp target/wasm32-wasip1/release/notepad.wasm ~/.config/zellij/plugins/
 ```
 
 ## Configuration
 
-Add to your `~/.config/zellij/config.kdl`:
+Add the plugin to `load_plugins` in your Zellij config:
 
 ```kdl
-plugins {
-    notepad location="file:~/.config/zellij/plugins/notepad.wasm"
+load_plugins {
+    "file:~/.config/zellij/plugins/notepad.wasm"
 }
 ```
 
@@ -46,38 +44,75 @@ Add a keybinding in the `shared_except "locked"` block:
 
 ```kdl
 bind "Alt i" {
-    LaunchOrFocusPlugin "notepad" {
-        floating true
-        move_to_focused_tab true
+    MessagePlugin "notepad" {
+        name "toggle"
     }
 }
 ```
 
+### Options
+
+All options are optional. Configure via plugin parameters:
+
+```kdl
+load_plugins {
+    "file:~/.config/zellij/plugins/notepad.wasm" {
+        title "Notepad"
+        x "60"
+        y "30"
+        width "100"
+        height "100"
+        notes_dir "~/.config/zellij/notes"
+        filename "{year}-{month}-{day}T{hour}-{min}-{sec}.md"
+    }
+}
+```
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `title` | `Notepad` | Pane title displayed in Zellij |
+| `x` | `60` | X position (percent from left) |
+| `y` | `30` | Y position (percent from top) |
+| `width` | `100` | Width (percent) |
+| `height` | `100` | Height (percent) |
+| `notes_dir` | `{config_dir}/notes` | Directory for note files (supports `~`) |
+| `filename` | `{year}-{month}-{day}T{hour}-{min}-{sec}.md` | Filename template |
+| `editor` | `$EDITOR` | Editor command (e.g., `nvim`, `vim`, `code`) |
+
+### Filename Placeholders
+
+| Placeholder | Description |
+|-------------|-------------|
+| `{year}` | 4-digit year |
+| `{month}` | 2-digit month |
+| `{day}` | 2-digit day |
+| `{hour}` | 2-digit hour (24h) |
+| `{min}` | 2-digit minute |
+| `{sec}` | 2-digit second |
+
 ## Permissions
 
-The plugin requests these permissions:
+The plugin requests:
 
-- `RunCommands` - spawn vimput process
-- `ChangeApplicationState` - hide plugin pane, focus notepad
+- `OpenFiles` - open note file in `$EDITOR`
+- `ChangeApplicationState` - focus notepad pane
 - `ReadApplicationState` - track notepad pane lifecycle
 
 ## Usage
 
 - Press `Alt+i` to open or focus the notepad
-- Press `Alt+i` again to focus existing notepad (won't spawn duplicates)
-- Close the notepad normally, then `Alt+i` spawns a fresh one
+- Close the notepad normally (e.g., `:q` in vim), then `Alt+i` spawns a fresh one
 
 ### CLI
 
 ```bash
-# Toggle notepad from command line
 zellij pipe notepad "toggle"
 ```
 
 ## Requirements
 
 - [Zellij](https://zellij.dev/) 0.43+
-- [vimput](https://github.com/0xble/vimput) in PATH
+- An `$EDITOR` set (vim, nvim, etc.)
 
 ## License
 

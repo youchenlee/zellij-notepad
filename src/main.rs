@@ -2,19 +2,74 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use zellij_tile::prelude::*;
 
-const NOTEPAD_TITLE: &str = "Notepad";
+const DEFAULT_TITLE: &str = "Notepad";
+const DEFAULT_X: usize = 60;
+const DEFAULT_Y: usize = 30;
+const DEFAULT_WIDTH: usize = 100;
+const DEFAULT_HEIGHT: usize = 100;
+const DEFAULT_FILENAME: &str = "{year}-{month}-{day}T{hour}-{min}-{sec}.md";
 
-#[derive(Default)]
 struct Notepad {
     notepad_pane_id: Option<u32>,
     waiting_for_pane: bool,
     has_permissions: bool,
+    title: String,
+    x: usize,
+    y: usize,
+    width: usize,
+    height: usize,
+    notes_dir: Option<String>,
+    filename: String,
+    editor: Option<String>,
+}
+
+impl Default for Notepad {
+    fn default() -> Self {
+        Self {
+            notepad_pane_id: None,
+            waiting_for_pane: false,
+            has_permissions: false,
+            title: DEFAULT_TITLE.to_string(),
+            x: DEFAULT_X,
+            y: DEFAULT_Y,
+            width: DEFAULT_WIDTH,
+            height: DEFAULT_HEIGHT,
+            notes_dir: None,
+            filename: DEFAULT_FILENAME.to_string(),
+            editor: None,
+        }
+    }
 }
 
 register_plugin!(Notepad);
 
 impl ZellijPlugin for Notepad {
-    fn load(&mut self, _configuration: BTreeMap<String, String>) {
+    fn load(&mut self, configuration: BTreeMap<String, String>) {
+        if let Some(title) = configuration.get("title") {
+            self.title = title.clone();
+        }
+        if let Some(x) = configuration.get("x").and_then(|v| v.parse().ok()) {
+            self.x = x;
+        }
+        if let Some(y) = configuration.get("y").and_then(|v| v.parse().ok()) {
+            self.y = y;
+        }
+        if let Some(width) = configuration.get("width").and_then(|v| v.parse().ok()) {
+            self.width = width;
+        }
+        if let Some(height) = configuration.get("height").and_then(|v| v.parse().ok()) {
+            self.height = height;
+        }
+        if let Some(notes_dir) = configuration.get("notes_dir") {
+            self.notes_dir = Some(notes_dir.clone());
+        }
+        if let Some(filename) = configuration.get("filename") {
+            self.filename = filename.clone();
+        }
+        if let Some(editor) = configuration.get("editor") {
+            self.editor = Some(editor.clone());
+        }
+
         request_permission(&[
             PermissionType::OpenFiles,
             PermissionType::ChangeApplicationState,
@@ -42,16 +97,17 @@ impl ZellijPlugin for Notepad {
                 }
 
                 // If we just spawned a pane, find and rename it
+                // Look for a new floating pane with a .md file (our notepad)
                 if self.waiting_for_pane {
                     if let Some(pane) = manifest
                         .panes
                         .values()
                         .flatten()
-                        .find(|p| !p.is_plugin && p.is_floating && p.title.contains("/notes/"))
+                        .find(|p| !p.is_plugin && p.is_floating && p.title.ends_with(".md"))
                     {
                         self.notepad_pane_id = Some(pane.id);
                         self.waiting_for_pane = false;
-                        rename_terminal_pane(pane.id, NOTEPAD_TITLE);
+                        rename_terminal_pane(pane.id, &self.title);
                     }
                 }
             }
@@ -80,12 +136,11 @@ impl Notepad {
     }
 
     fn spawn_notepad(&mut self) {
-        // Generate timestamp filename: YYYY-MM-DDTHH-MM-SS.md
+        // Generate timestamp components
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        // Convert to rough datetime (not perfect but good enough for filenames)
         let secs_per_day = 86400;
         let days_since_epoch = now / secs_per_day;
         let secs_today = now % secs_per_day;
@@ -97,39 +152,63 @@ impl Notepad {
         let day_of_year = days_since_epoch % 365;
         let month = day_of_year / 30 + 1;
         let day = day_of_year % 30 + 1;
-        let filename = format!(
-            "{:04}-{:02}-{:02}T{:02}-{:02}-{:02}.md",
-            years, month, day, hours, mins, secs
-        );
 
-        // Detect Zellij config dir: $ZELLIJ_CONFIG_DIR > $XDG_CONFIG_HOME/zellij > ~/.config/zellij
-        let config_dir = std::env::var("ZELLIJ_CONFIG_DIR").ok().unwrap_or_else(|| {
-            std::env::var("XDG_CONFIG_HOME")
-                .ok()
-                .map(|xdg| format!("{}/zellij", xdg))
-                .unwrap_or_else(|| {
-                    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
-                    format!("{}/.config/zellij", home)
-                })
-        });
+        // Apply filename template
+        let filename = self.filename
+            .replace("{year}", &format!("{:04}", years))
+            .replace("{month}", &format!("{:02}", month))
+            .replace("{day}", &format!("{:02}", day))
+            .replace("{hour}", &format!("{:02}", hours))
+            .replace("{min}", &format!("{:02}", mins))
+            .replace("{sec}", &format!("{:02}", secs));
+
+        // Determine notes directory
+        let notes_dir = if let Some(ref dir) = self.notes_dir {
+            // Custom notes_dir: expand ~ to $HOME
+            if dir.starts_with("~/") {
+                let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
+                dir.replacen("~", &home, 1)
+            } else {
+                dir.clone()
+            }
+        } else {
+            // Default: {config_dir}/notes
+            let config_dir = std::env::var("ZELLIJ_CONFIG_DIR").ok().unwrap_or_else(|| {
+                std::env::var("XDG_CONFIG_HOME")
+                    .ok()
+                    .map(|xdg| format!("{}/zellij", xdg))
+                    .unwrap_or_else(|| {
+                        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
+                        format!("{}/.config/zellij", home)
+                    })
+            });
+            format!("{}/notes", config_dir)
+        };
 
         // In WASI, host filesystem is at /host; strip leading / to join properly
-        let config_path = config_dir.trim_start_matches('/');
-        let notepad_path = PathBuf::from("/host")
-            .join(config_path)
-            .join("notes")
-            .join(filename);
-
-        let file = FileToOpen::new(notepad_path);
+        let notes_path = notes_dir.trim_start_matches('/');
+        let notepad_path = PathBuf::from("/host").join(notes_path).join(&filename);
 
         let mut coords = FloatingPaneCoordinates::default()
-            .with_x_percent(60)
-            .with_y_percent(30)
-            .with_width_percent(100)
-            .with_height_percent(100);
+            .with_x_percent(self.x)
+            .with_y_percent(self.y)
+            .with_width_percent(self.width)
+            .with_height_percent(self.height);
         coords.pinned = Some(true);
 
-        open_file_floating(file, Some(coords), BTreeMap::new());
+        if let Some(ref editor) = self.editor {
+            // Custom editor: use command pane
+            let cmd = CommandToRun {
+                path: PathBuf::from(editor),
+                args: vec![notepad_path.to_string_lossy().to_string()],
+                cwd: None,
+            };
+            open_command_pane_floating(cmd, Some(coords), BTreeMap::new());
+        } else {
+            // Default: use $EDITOR via open_file_floating
+            let file = FileToOpen::new(notepad_path);
+            open_file_floating(file, Some(coords), BTreeMap::new());
+        }
         self.waiting_for_pane = true;
     }
 }
