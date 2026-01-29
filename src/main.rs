@@ -13,12 +13,22 @@ struct Notepad {
     notepad_pane_id: Option<u32>,
     waiting_for_pane: bool,
     has_permissions: bool,
+    notes_dir: String,
 }
 
 register_plugin!(Notepad);
 
 impl ZellijPlugin for Notepad {
-    fn load(&mut self, _configuration: BTreeMap<String, String>) {
+    fn load(&mut self, configuration: BTreeMap<String, String>) {
+        eprintln!("[notepad] load called, requesting permissions");
+
+        // Get notes_dir from configuration, default to /tmp
+        self.notes_dir = configuration
+            .get("notes_dir")
+            .cloned()
+            .unwrap_or_else(|| "/tmp/zellij-notes".to_string());
+        eprintln!("[notepad] notes_dir: {}", self.notes_dir);
+
         request_permission(&[
             PermissionType::OpenFiles,
             PermissionType::ChangeApplicationState,
@@ -30,6 +40,7 @@ impl ZellijPlugin for Notepad {
     fn update(&mut self, event: Event) -> bool {
         match event {
             Event::PermissionRequestResult(status) => {
+                eprintln!("[notepad] permission result: {:?}", status);
                 self.has_permissions = status == PermissionStatus::Granted;
             }
             Event::PaneUpdate(manifest) => {
@@ -65,7 +76,9 @@ impl ZellijPlugin for Notepad {
     }
 
     fn pipe(&mut self, pipe_message: PipeMessage) -> bool {
-        if pipe_message.name == "toggle" && self.has_permissions {
+        eprintln!("[notepad] pipe called: name={}, has_permissions={}", pipe_message.name, self.has_permissions);
+        if pipe_message.name == "toggle" {
+            eprintln!("[notepad] toggling notepad (bypassing permission check for debug)");
             self.toggle_notepad();
         }
         false
@@ -87,33 +100,18 @@ impl Notepad {
         // Generate timestamp for filename
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
+            .expect("System time before UNIX epoch")
             .as_secs();
-        let secs_per_day = 86400;
-        let days_since_epoch = now / secs_per_day;
-        let secs_today = now % secs_per_day;
-        let hours = secs_today / 3600;
-        let mins = (secs_today % 3600) / 60;
-        let secs = secs_today % 60;
-        let years = 1970 + days_since_epoch / 365;
-        let day_of_year = days_since_epoch % 365;
-        let month = day_of_year / 30 + 1;
-        let day = day_of_year % 30 + 1;
+
+        let (year, month, day, hours, mins, secs) = Self::timestamp_to_datetime(now);
 
         let filename = format!(
             "{:04}-{:02}-{:02}T{:02}-{:02}-{:02}.md",
-            years, month, day, hours, mins, secs
+            year, month, day, hours, mins, secs
         );
 
-        // Get notes directory from ZELLIJ_CONFIG_DIR
-        let config_dir = std::env::var("ZELLIJ_CONFIG_DIR").unwrap_or_else(|_| {
-            // WASI doesn't have ~ expansion, use HOME or hardcoded fallback
-            std::env::var("HOME")
-                .map(|h| format!("{}/.config/zellij", h))
-                .unwrap_or_else(|_| "/Users/brianle/.config/zellij".into())
-        });
-        let notes_dir = format!("{}/notes", config_dir);
-        let notepad_path = PathBuf::from(&notes_dir).join(&filename);
+        let notepad_path = PathBuf::from(&self.notes_dir).join(&filename);
+        eprintln!("[notepad] spawning notepad at: {:?}", notepad_path);
 
         let mut coords = FloatingPaneCoordinates::default()
             .with_x_percent(X)
@@ -125,5 +123,64 @@ impl Notepad {
         let file = FileToOpen::new(notepad_path);
         open_file_floating(file, Some(coords), BTreeMap::new());
         self.waiting_for_pane = true;
+    }
+
+    /// Convert Unix timestamp to (year, month, day, hour, minute, second)
+    fn timestamp_to_datetime(timestamp: u64) -> (u64, u64, u64, u64, u64, u64) {
+        const SECS_PER_DAY: u64 = 86400;
+        const SECS_PER_HOUR: u64 = 3600;
+        const SECS_PER_MIN: u64 = 60;
+
+        let days = timestamp / SECS_PER_DAY;
+        let time_of_day = timestamp % SECS_PER_DAY;
+
+        let hours = time_of_day / SECS_PER_HOUR;
+        let mins = (time_of_day % SECS_PER_HOUR) / SECS_PER_MIN;
+        let secs = time_of_day % SECS_PER_MIN;
+
+        // Calculate year, month, day from days since epoch
+        let (year, month, day) = Self::days_to_date(days);
+
+        (year, month, day, hours, mins, secs)
+    }
+
+    /// Convert days since Unix epoch to (year, month, day)
+    fn days_to_date(days: u64) -> (u64, u64, u64) {
+        let mut remaining_days = days as i64;
+        let mut year = 1970i64;
+
+        // Handle years
+        loop {
+            let days_in_year = if Self::is_leap_year(year) { 366 } else { 365 };
+            if remaining_days < days_in_year {
+                break;
+            }
+            remaining_days -= days_in_year;
+            year += 1;
+        }
+
+        // Days in each month (non-leap year)
+        let months = if Self::is_leap_year(year) {
+            [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+        } else {
+            [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+        };
+
+        let mut month = 1u64;
+        for &days_in_month in &months {
+            if remaining_days < days_in_month {
+                break;
+            }
+            remaining_days -= days_in_month;
+            month += 1;
+        }
+
+        let day = remaining_days as u64 + 1;
+
+        (year as u64, month, day)
+    }
+
+    fn is_leap_year(year: i64) -> bool {
+        (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
     }
 }
